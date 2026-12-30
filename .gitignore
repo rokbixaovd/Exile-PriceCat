@@ -1,0 +1,12 @@
+bin/
+obj/
+LootTW-TW-Data/
+test-out/
+*.exe
+*.zip
+*.log
+*.tmp
+online-result.txt
+preferences.txt
+prices-tw-*.tsv
+asks*.tsv

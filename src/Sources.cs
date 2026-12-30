@@ -4,8 +4,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("Exile PriceCat")]
 [assembly: AssemblyProduct("Exile PriceCat")]
 [assembly: AssemblyDescription("POE 2 台服物品參考價格")]
-[assembly: AssemblyVersion("4.9.0.0")]
-[assembly: AssemblyFileVersion("4.9.0.0")]
+[assembly: AssemblyVersion("4.10.0.0")]
+[assembly: AssemblyFileVersion("4.10.0.0")]
 
 namespace LootTW {
 sealed class SourceWindow:Window {
@@ -22,7 +22,7 @@ sealed class SourceWindow:Window {
         B("PoE Pricer TW  ↗",24,342,184,37,()=>Open("https://www.poepricer.com/?view=currency&game=poe2"));
         B("流亡 2 編年史  ↗",222,342,184,37,()=>Open("https://poe2db.tw/tw/Economy"));
         L("交易與權利歸屬",24,393,612,34,Palette.Green,18,true);
-        L("「估」取同階符文中位數。行情、估值與辨識僅供參考，可能延遲或有誤。\n交易前請核對品項與市集掛單。法律允許的範圍內，作者不負交易損失責任。\n本程式與 Grinding Gear Games、熱酷科技、Garena 及上述網站無隸屬或背書關係。\n遊戲、商標、圖像及資料權利歸各權利人。編年史資料經整理及換算，依原站標示\n採 CC BY-NC-SA 3.0。其他來源依各自條款使用。",24,433,612,120,Palette.White,14);
+        L("「—」表示暫無報價。行情、換算與辨識結果僅供參考，可能延遲或有誤。\n交易前請核對品項與市集掛單。法律允許的範圍內，作者不負交易損失責任。\n本程式與 Grinding Gear Games、熱酷科技、Garena 及上述網站無隸屬或背書關係。\n遊戲、商標、圖像及資料權利歸各權利人。編年史資料經整理及換算，依原站標示\n採 CC BY-NC-SA 3.0。其他來源依各自條款使用。",24,433,612,120,Palette.White,14);
         B("編年史授權  ↗",24,577,148,40,()=>Open("https://creativecommons.org/licenses/by-nc-sa/3.0/"));
         B("台服使用條款  ↗",182,577,148,40,()=>Open("https://pathofexile.tw/legal/terms-of-use-and-privacy-policy"));
         B("GGG 工具規範  ↗",340,577,158,40,()=>Open("https://www.pathofexile.com/developer/docs"));

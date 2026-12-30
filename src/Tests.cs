@@ -42,18 +42,30 @@ static class Program {
                 foreach(var h in hits.OrderBy(h=>h.Bounds.Y))
                     log.AppendLine((h.Expedition?"expedition ":h.ColorMatch?"id ":h.Slot.IsEmpty?"ocr ":"grid ")+h.Item.Name+" "+h.Bounds+" "+PaintLabels.Value(book,book.Get(h.Item)));
                 log.AppendLine(note+" "+sw.ElapsedMilliseconds+" ms");
-                log.AppendLine("Estimates "+hits.Count(h=>{var q=book.Get(h.Item);return q!=null&&q.Source=="估";})+
+                log.AppendLine("Missing "+hits.Count(h=>book.Get(h.Item)==null)+
                     " / wrapped "+hits.Count(h=>!h.Second.IsEmpty));
                 var ordered=hits.OrderByDescending(h=>{var q=book.Get(h.Item);return q==null?-1:q.E;}).ToList();
                 using(var canvas=new Bitmap(img.Width,img.Height))
                 using(var graphics=Graphics.FromImage(canvas)){
                     var inline=new List<Rectangle>();
+                    var dashes=new List<Rectangle>();
+                    var pending=hits.Where(h=>!h.Slot.IsEmpty).ToList();
                     int shown=PaintLabels.Render(graphics,canvas.Size,book,ordered,null,true,boxes,(hit,tag)=>{
                         if(!(hit.Slot.Contains(tag)||hit.Icon.Contains(tag))||hits.Any(b=>b.IntersectsText(tag))||inline.Any(b=>b.IntersectsWith(tag)))
                             throw new Exception("Price overlap "+hit.Item.Name);
+                        pending.Remove(hit);
                         inline.Add(tag);
                         if(hit.Expedition)log.AppendLine("Expedition price "+hit.Item.Name+" "+tag);
+                    },null,(hit,tag)=>{
+                        if(book.Get(hit.Item)!=null||hits.Any(b=>b.IntersectsText(tag))||inline.Any(b=>b.IntersectsWith(tag))
+                            ||dashes.Any(b=>b.IntersectsWith(tag))||(!hit.Slot.IsEmpty&&!hit.Slot.Contains(tag)&&!hit.Icon.Contains(tag)))
+                            throw new Exception("Dash overlap "+hit.Item.Name);
+                        pending.Remove(hit);
+                        dashes.Add(tag);
+                        log.AppendLine("Dash "+hit.Item.Name+" "+tag);
                     });
+                    foreach(var h in pending)log.AppendLine("No space "+h.Item.Name+" "+h.Slot+" "+h.Icon);
+                    log.AppendLine("Dashes "+dashes.Count);
                     log.AppendLine("In-cell prices "+inline.Count+" / "+hits.Count(h=>!h.Slot.IsEmpty));
                     log.AppendLine("Detected "+hits.Count+" stacks / "+hits.Select(h=>h.Item.Id).Distinct().Count()+" kinds / "+shown+" placed");
                 }
@@ -129,7 +141,10 @@ static class QA {
                     Check(overlay.Display(area,book,second,null,empty,image=>{
                         Check(image.GetPixel(616,193).A==0&&image.GetPixel(806,418).A==255,"stale or missing tag");
                     })==1&&overlay.Visible,"new frame while visible");
+                    var unpriced=new List<Hit>{new Hit{Item=book.All.First(candidate=>book.Get(candidate)==null),Bounds=second[0].Bounds}};
+                    Check(overlay.Display(area,book,unpriced,null,empty)==0&&overlay.Visible&&overlay.Dashes==1,"only dash visible");
                     overlay.RefreshPrices();
+                    Check(overlay.Dashes==1,"dash refreshed");
                     overlay.Dismiss();
                     overlay.RefreshPrices();
                     Check(!overlay.Visible,"hidden and discarded");
@@ -252,7 +267,7 @@ static class QA {
             log.AppendLine("Exchange shifted grid "+shown+" / "+ids.Length+", separate quotes OK");
         }
     }
-    static void TestEstimates(Book book,StringBuilder log){
+    static void TestMissingPrices(Book book,StringBuilder log){
         var saved=book.Market;
         try{
             var market=new MarketData{League="test",Time=DateTimeOffset.UtcNow,DatabaseRate=800};
@@ -264,23 +279,47 @@ static class QA {
                 market.Values[ids[i]]=d*1000;
                 market.Pricer[ids[i]]=new PricerEntry{Divine=d,Updated=market.Time};
             }
-            var q=book.Get(target);
-            Check(q.Source=="估"&&q.SampleCount==4&&q.Divine==4&&q.E==4000&&PaintLabels.Value(book,q)=="估 4 D","even median");
-            Check(book.MarketQuote(target)==null&&!market.Values.ContainsKey(target.Id),"estimate leaked into feed");
-            market.Pricer[ids[3]].Updated=market.Time.AddHours(-25);
-            market.Pricer.Remove(ids[1]);market.Values[ids[1]]=2*800;
-            q=book.Get(target);
-            Check(q.SampleCount==3&&q.Divine==2,"stale and fallback rate");
-            market.Values.Remove(ids[1]);
-            Check(book.Get(target)==null,"sample too small");
-            market.Values[ids[1]]=1600;
+            Check(book.Get(target)==null&&PaintLabels.Value(book,book.Get(target))=="—","other runes cannot price this item");
+            using(var image=new Bitmap(1280,720))
+            using(var g=Graphics.FromImage(image)){
+                var hits=new List<Hit>{
+                    new Hit{Item=target,Bounds=new Rectangle(200,150,120,35),Slot=new Rectangle(330,150,150,35)},
+                    new Hit{Item=target,Bounds=new Rectangle(200,215,120,35),Slot=new Rectangle(330,215,3,35),Icon=new Rectangle(150,220,40,25)},
+                    new Hit{Item=target,Expedition=true,Bounds=new Rectangle(600,280,120,35),Slot=new Rectangle(430,280,150,35)},
+                    new Hit{Item=target,Bounds=new Rectangle(500,410,120,35)},
+                    new Hit{Item=target,Bounds=new Rectangle(200,345,120,35),Slot=new Rectangle(330,345,2,35)}
+                };
+                var blocked=new Rectangle(621,410,110,35);
+                var dashes=new List<Rectangle>();
+                string caption=null;
+                Action<Hit,Rectangle> checkDash=(hit,tag)=>{
+                    Check(!hits.Any(h=>h.IntersectsText(tag))&&!dashes.Any(t=>t.IntersectsWith(tag))&&!blocked.IntersectsWith(tag),"dash overlaps item");
+                    Check(hit.Slot.IsEmpty||hit.Slot.Contains(tag)||hit.Icon.Contains(tag),"dash outside own cell");
+                    Check(image.GetPixel(tag.X+tag.Width/2,tag.Y+tag.Height/2).ToArgb()==Palette.Gray.ToArgb(),"dash pixel");
+                    dashes.Add(tag);
+                };
+                int placed=PaintLabels.Render(g,image.Size,book,hits,null,true,new List<Rectangle>{blocked},null,(msg,r)=>caption=msg,checkDash);
+                Check(placed==0&&dashes.Count==4&&caption==PaintLabels.Caption(true,0,4,true),"all missing batch");
+                var paid=new Hit{Item=book.ById[ids[0]],Bounds=new Rectangle(200,100,120,35),Slot=hits[0].Slot};
+                hits.Add(paid);market.Volume[paid.Item.Id]=0;
+                g.Clear(Color.Transparent);
+                dashes.Clear();
+                placed=PaintLabels.Render(g,image.Size,book,hits,null,true,new List<Rectangle>{blocked},null,(msg,r)=>caption=msg,checkDash);
+                Check(placed==1&&dashes.Count==3&&caption==PaintLabels.Caption(true,1,3,true),"numeric price has priority");
+                market.Values["mirror"]=1450000;market.Volume["mirror"]=0;
+                market.Pricer["mirror"]=new PricerEntry{Divine=1450,Updated=market.Time.AddHours(-25)};
+                var mirror=new Hit{Item=book.ById["mirror"],Bounds=new Rectangle(180,500,140,22),Slot=new Rectangle(325,490,77,42)};
+                Check(PaintLabels.Value(book,book.Get(mirror.Item))=="† 1450 D","older mirror");
+                Check(PaintLabels.Render(g,image.Size,book,new List<Hit>{mirror},null,false,null,
+                    (hit,r)=>Check(hit.Slot.Contains(r),"narrow exchange slot"))==1,"older price with age marker");
+            }
             market.Values[target.Id]=800;market.Volume[target.Id]=7;
-            Check(book.Get(target).Provider=="編年史","fallback before estimate");
+            Check(book.Get(target).Provider=="編年史","database fills missing rune");
             market.Pricer[target.Id]=new PricerEntry{Divine=7,Updated=market.Time};market.Values[target.Id]=7000;
-            Check(book.Get(target).Provider=="PoE Pricer TW"&&book.Get(target).Divine==7,"direct replaces estimate");
+            Check(book.Get(target).Provider=="PoE Pricer TW"&&book.Get(target).Divine==7,"direct replaces missing rune");
             market.Time=market.Time.AddHours(-25);
             Check(book.Get(target)==null,"expired feed");
-            log.AppendLine("Estimate sample, tier, stale cutoff, median, label and priority OK");
+            log.AppendLine("Missing rune, exchange and icon, expedition, crowded ground, price priority and stale cutoff OK");
         }finally{book.Market=saved;}
     }
     static void TestWrapped(Book book,StringBuilder log){
@@ -322,6 +361,9 @@ static class QA {
             var data=book.Market;
             var now=DateTimeOffset.UtcNow;
             log.AppendLine("TW "+data.Values.Count+" / "+book.All.Count+"  extra "+data.Supplement.Count+"  "+data.Time.ToString("o"));
+            // Keep offline fixtures usable after the embedded snapshot expires.
+            // A separate case below explicitly exercises a 25-hour-old snapshot.
+            data.Time=now;
             Check(book.All.Select(i=>i.Background.ToArgb()).Distinct().Count()==book.All.Count,"color collision");
             foreach(var it in book.Catalog)Check(Reader.Identify(book,it.Name)==it,"parse "+it.Name);
             Check(Reader.Identify(book,"仁 指揮官劍").Name=="仁","full unique");
@@ -374,7 +416,7 @@ static class QA {
                 Check(watch.Decode(new LookupInput.Packet{Buttons=(ushort)flag},Keys.Menu)==LookupAction.None,"motion / release "+flag);
             log.AppendLine("Single capture, re-press, cancellation before/during OCR, Alt, Ctrl+F8, mouse L/R/M/X1/X2 and wheels OK");
             using(var panel=new PinBoard()){
-                var pinItems=new List<string>{"divine","chaos","greater-exalted-orb","perfect-exalted-orb","perfect-chaos-orb","annul","vaal"};
+                var pinItems=new List<string>{"divine","chaos","greater-exalted-orb","perfect-exalted-orb","perfect-chaos-orb","annul","vaal","perfect-stone-rune"};
                 int writes=0;panel.PositionChanged+=()=>writes++;
                 var game=new Rectangle(70,50,3840,2160);
                 panel.Arrange(IntPtr.Zero,game,book,pinItems);
@@ -459,12 +501,14 @@ static class QA {
                 var unknown=Reader.Identify(book,"保衛之盔");
                 if(unknown==null)unknown=book.Catalog.First(item=>item.Category=="護甲"&&book.Get(item)==null);
                 var drops=new List<Hit>{new Hit{Item=unknown,Bounds=new Rectangle(20,60,135,34)}};
-                Check(PaintLabels.Render(buffer,blank.Size,book,drops,null,false)==0,"unpriced overlay");
+                Rectangle dash=Rectangle.Empty;
+                Check(PaintLabels.Render(buffer,blank.Size,book,drops,null,false,onDash:(hit,r)=>dash=r)==0&&
+                    !dash.IsEmpty&&!dash.IntersectsWith(drops[0].Bounds),"unpriced overlay");
                 drops.Add(new Hit{Item=siege,Bounds=new Rectangle(20,140,135,34)});
                 Check(PaintLabels.Render(buffer,blank.Size,book,drops,null,false)==1,"only priced overlay");
-                log.AppendLine("No tag for unpriced armour OK");
+                log.AppendLine("Unpriced armour shows a dash and counts as zero prices OK");
             }
-            TestEstimates(book,log);
+            TestMissingPrices(book,log);
             TestRate(book,log);
             TestPriceCount(book,log);
             TestWrapped(book,log);

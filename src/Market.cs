@@ -26,7 +26,6 @@ sealed class Quote {
     public long Volume;
     public string Source;
     public double Divine;
-    public int SampleCount;
     public DateTimeOffset? Published;
     public bool Older {get{return Published.HasValue && Published.Value<DateTimeOffset.UtcNow.AddHours(-24);}}
     public string Mark {get{return Source??(Published.HasValue?(Older?"†":""):(Volume<5?"*":""));}}
@@ -37,7 +36,6 @@ sealed class Quote {
     public string Badge {get{return Format(E,"E");}}
     public string Provider {
         get{
-            if(Source=="估")return "同階中位數";
             if(Source=="掛")return "手填掛價";
             if(Source=="折")return "碎片折算";
             return Published.HasValue?"PoE Pricer TW":"編年史";
@@ -191,35 +189,7 @@ class Book {
     }
     public Quote Get(Item it){
         if(Stale)return null;
-        var q=MarketQuote(it);
-        return q??Listings.Get(it,Market.Values["divine"])??RuneEstimate(it);
-    }
-    // Keep estimates out of the price feed, filter, and direct quote totals.
-    // Each priced rune can contribute at most once. Compare in divine units
-    // using the original provider's rate, independent of the display currency.
-    internal Quote RuneEstimate(Item item){
-        if(Stale||Market.Partial||item.Category!="符文"||!item.Name.EndsWith("符文")
-            ||item.Name.Length<5||Market.Values.ContainsKey(item.Id))return null;
-        string tier=item.Name.Substring(0,2);
-        if(tier!="完美"&&tier!="高階"&&tier!="低階")return null;
-        var samples=new List<double>();
-        var cutoff=DateTimeOffset.UtcNow.AddHours(-24);
-        foreach(var other in All){
-            if(other.Category!="符文"||!other.Name.StartsWith(tier)||!other.Name.EndsWith("符文"))continue;
-            double value;
-            if(!Market.Values.TryGetValue(other.Id,out value))continue;
-            PricerEntry entry;
-            if(Market.Pricer.TryGetValue(other.Id,out entry)){
-                if(entry.Updated<cutoff)continue;
-                value=entry.Divine;
-            }else value/=Market.DatabaseRate;
-            if(MarketData.ValidPrice(value))samples.Add(value);
-        }
-        if(samples.Count<3)return null;
-        samples.Sort();
-        int n=samples.Count;
-        double d=(samples[(n-1)/2]+samples[n/2])/2;
-        return new Quote{Item=item,Source="估",Divine=d,E=d*Market.Values["divine"],SampleCount=n};
+        return MarketQuote(it)??Listings.Get(it,Market.Values["divine"]);
     }
     public Quote MarketQuote(Item it){
         double v;

@@ -125,7 +125,7 @@ static class Feed {
         using(var client=new HttpClient(handler)){
             client.Timeout=TimeSpan.FromSeconds(20);
             client.MaxResponseContentBufferSize=6000000;
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("ExilePriceCat/4.9 (POE2 TW reference prices; hourly)");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("ExilePriceCat/4.10 (POE2 TW reference prices; hourly)");
             int index=0;
             return Combine(book,page=>{
                 string url;

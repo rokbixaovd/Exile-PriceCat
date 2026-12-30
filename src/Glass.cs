@@ -47,9 +47,11 @@ sealed class Glass : NativeWindow, IDisposable {
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window,int command);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
 
+    public int Dashes {get;private set;}
     public bool Visible {get{return Handle!=IntPtr.Zero && IsWindowVisible(Handle);}}
     public void Dismiss(){
         if(Visible)ShowWindow(Handle,Hide);
+        Dashes=0;
         prices=null;
         current=null;
         info=null;
@@ -92,7 +94,8 @@ sealed class Glass : NativeWindow, IDisposable {
             using(var image=new Bitmap(rect.Width,rect.Height,rect.Width*4,PixelFormat.Format32bppPArgb,pixels)){
                 using(var graphics=Graphics.FromImage(image)){
                     graphics.Clear(Color.FromArgb(0,0,0,0));
-                    count=PaintLabels.Render(graphics,rect.Size,book,hits,note,true,obstacles);
+                    Dashes=0;
+                    count=PaintLabels.Render(graphics,rect.Size,book,hits,note,true,obstacles,onDash:(hit,tag)=>Dashes++);
                 }
                 if(inspect!=null)inspect(image);
             }

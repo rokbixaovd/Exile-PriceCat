@@ -22,7 +22,7 @@ static class GroundAudit {
         using(var output=new StreamWriter(args[1],false,new UTF8Encoding(true))){
             output.AutoFlush=true;
             output.WriteLine("Name\tCategory\tExpected\tRead\tRegion\tResult\tId\tProvider");
-            int correct=0,wrong=0,miss=0,priced=0,tagged=0,extra=0;
+            int correct=0,wrong=0,miss=0,priced=0,tagged=0,extra=0,dashes=0;
             for(int k=0;k<entries.Count;k+=48){
                 var batch=entries.Skip(k).Take(48).ToList();
                 var expected=new List<Rectangle>();
@@ -79,10 +79,10 @@ static class GroundAudit {
                             q==null?"無報價":q.Provider));
                     }
                     extra+=hits.Count(h=>!expected.Any(r=>r.Contains(h.Bounds.X+h.Bounds.Width/2,h.Bounds.Y+h.Bounds.Height/2)));
-                    using(var g=Graphics.FromImage(image))tagged+=PaintLabels.Render(g,image.Size,book,hits,null,false,boxes);
+                    using(var g=Graphics.FromImage(image))tagged+=PaintLabels.Render(g,image.Size,book,hits,null,false,boxes,onDash:(hit,r)=>dashes++);
                 }
             }
-            output.WriteLine("# names "+entries.Count+" ok "+correct+" missing "+miss+" wrong "+wrong+" extras "+extra+" priced "+priced+" drawn "+tagged);
+            output.WriteLine("# names "+entries.Count+" ok "+correct+" missing "+miss+" wrong "+wrong+" extras "+extra+" priced "+priced+" drawn "+tagged+" dashes "+dashes);
         }
     }
 }

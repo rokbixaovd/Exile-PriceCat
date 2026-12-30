@@ -14,7 +14,9 @@
 
 ## 行情與辨識
 
-每小時更新台服行情，優先使用 [PoE Pricer TW](https://www.poepricer.com/?view=currency&game=poe2)，缺項由[流亡 2 編年史](https://poe2db.tw/tw/Economy)補價。E 代表崇高石，D 代表神聖石。「估」表示同階符文中位數，† 表示報價已超過 24 小時。交易前請自行核對品項、數量與市集掛單。
+每小時更新台服行情，優先使用 [PoE Pricer TW](https://www.poepricer.com/?view=currency&game=poe2)，缺項由[流亡 2 編年史](https://poe2db.tw/tw/Economy)補價。E 代表崇高石，D 代表神聖石。灰色「—」表示已辨識品名但暫無報價。† 表示來源報價已超過 24 小時。交易前請自行核對品項、數量與市集掛單。
+
+空間不足時優先顯示數字價格。查價後可在「上次掉落」確認每個已辨識品名的報價狀態。
 
 每次按查價鍵最多擷取一張遊戲畫面，在本機辨識。程式不會儲存或上傳畫面。
 

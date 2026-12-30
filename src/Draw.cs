@@ -23,13 +23,23 @@ static class PaintLabels {
         if(q.Item.Id!="divine"&&divine>=1)return q.Format(divine,"D");
         return q.Badge;
     }
-    internal static string Caption(bool exchange,int priced,int estimates,bool expedition=false){
-        string note=estimates==0?"":"（含 "+estimates+" 項估值）";
+    internal static string Caption(bool exchange,int priced,int missing,bool expedition=false){
+        string unit=exchange||expedition?" 項":" 堆";
         string title=expedition?"探險參考單價":exchange?"交易所參考單價":"每件參考價";
-        return title+"    /    "+priced+(exchange||expedition?" 項":" 堆")+note+"    ·    E 崇高石   D 神聖石";
+        if(priced==0&&missing>0)return title+"    /    "+missing+unit+"暫無報價";
+        string note=missing==0?"":"有價   ·   "+missing+unit+"缺價";
+        return title+"    /    "+priced+unit+note+"    ·    E 崇高石   D 神聖石";
     }
     static bool Free(Rectangle r,Size area,List<Rectangle> used){
         return r.Left>=1&&r.Top>=1&&r.Right<area.Width&&r.Bottom<area.Height&&!used.Any(u=>u.IntersectsWith(r));
+    }
+    static Rectangle Adjacent(Rectangle b,int w,int ht,int gap,Size area,List<Rectangle> used){
+        int mid=b.Top+(b.Height-ht)/2;
+        return new[]{
+            new Rectangle(b.Right+gap,mid,w,ht),new Rectangle(b.Left-gap-w,mid,w,ht),
+            new Rectangle(b.Left+(b.Width-w)/2,b.Top-gap-ht,w,ht),
+            new Rectangle(b.Left+(b.Width-w)/2,b.Bottom+gap,w,ht)
+        }.FirstOrDefault(r=>Free(r,area,used));
     }
     static Rectangle FindSpace(Rectangle b,int w,int ht,int gap,Size area,List<Rectangle> used){
         int y=Math.Max(2,Math.Min(area.Height-ht-2,b.Top+(b.Height-ht)/2));
@@ -53,6 +63,18 @@ static class PaintLabels {
         }
         return Rectangle.Empty;
     }
+    static bool ClearOfText(Rectangle rect,List<Hit> hits,List<Rectangle> tags){
+        var margin=Rectangle.Inflate(rect,1,1);
+        return !hits.Any(b=>b.IntersectsText(margin))&&!tags.Any(t=>t.IntersectsWith(margin));
+    }
+    static Rectangle InlineDash(Rectangle slot,int fs,Size area,List<Hit> hits,List<Rectangle> tags){
+        int w=Math.Min(slot.Width,Math.Min(fs*3/2,slot.Height));
+        if(w<12)return Rectangle.Empty;
+        int ht=w*2/3;
+        var rect=new Rectangle(slot.Right-w,slot.Top+(slot.Height-ht)/2,w,ht);
+        if(!new Rectangle(Point.Empty,area).Contains(rect)||!ClearOfText(rect,hits,tags))return Rectangle.Empty;
+        return rect;
+    }
     // Keep each quote inside its own row or cell. Long names leave less room,
     // so measure the actual text (including shard and stale-price markers).
     static Rectangle InlinePrice(Graphics g,Rectangle slot,string value,Color color,Brush back,Size area,List<Hit> hits,List<Rectangle> tags,bool compact=false){
@@ -65,8 +87,7 @@ static class PaintLabels {
                 if(width>slot.Width)continue;
                 int height=Math.Min(slot.Height,(int)Math.Ceiling(size*1.64));
                 var rect=new Rectangle(slot.Right-width,slot.Top+(slot.Height-height)/2,width,height);
-                var margin=Rectangle.Inflate(rect,1,1);
-                if(hits.Any(b=>b.IntersectsText(margin))||tags.Any(t=>t.IntersectsWith(margin)))continue;
+                if(!ClearOfText(rect,hits,tags))continue;
                 g.FillRectangle(back,rect);
                 using(var pen=new Pen(color,Math.Max(1,size/16)))g.DrawRectangle(pen,rect);
                 Write(g,value,font,color,rect);
@@ -75,7 +96,7 @@ static class PaintLabels {
         }
         return Rectangle.Empty;
     }
-    public static int Render(Graphics g,Size area,Book book,List<Hit> hits,string info,bool caption,List<Rectangle> obstacles=null,Action<Hit,Rectangle> inline=null,Action<string,Rectangle> banner=null){
+    public static int Render(Graphics g,Size area,Book book,List<Hit> hits,string info,bool caption,List<Rectangle> obstacles=null,Action<Hit,Rectangle> inline=null,Action<string,Rectangle> banner=null,Action<Hit,Rectangle> onDash=null){
         g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
         int fs=Math.Max(14,Math.Min(42,(int)Math.Round(area.Height/58.0)));
         // Reserve unread frames too, including while later OCR passes are pending.
@@ -87,40 +108,36 @@ static class PaintLabels {
             used.Add(row);
         }
         for(int i=0;i<used.Count;i++)used[i]=Rectangle.Inflate(used[i],2,2);
-        int placed=0,estimates=0;
+        int placed=0,marked=0;
         using(var f=FontPx(fs,true))
         using(var small=FontPx(Math.Max(13,fs*.78f),true))
         using(var back=new SolidBrush(Palette.Ink)){
             var overflow=new List<Hit>();
+            var unpriced=new List<Hit>();
             var tags=new List<Rectangle>();
             foreach(var h in hits.OrderByDescending(z=>!z.Slot.IsEmpty).ThenByDescending(z=>z.ColorMatch)){
                 Quote q=book.Get(h.Item);
-                if(q==null)continue;
+                if(q==null){unpriced.Add(h);continue;}
                 string val=Value(book,q);
                 if(!h.Slot.IsEmpty){
                     var tag=InlinePrice(g,h.Slot,val,q.Border,back,area,hits,tags);
+                    // Keep the currency and age marker even in narrow cells.
+                    if(tag.IsEmpty)tag=InlinePrice(g,h.Slot,val.Replace(" ",""),q.Border,back,area,hits,tags,true);
                     // Only the exchange provides a fallback area in the item icon.
-                    if(tag.IsEmpty&&!h.Icon.IsEmpty)tag=InlinePrice(g,h.Icon,val,q.Border,back,area,hits,tags,true);
+                    if(tag.IsEmpty&&!h.Icon.IsEmpty)tag=InlinePrice(g,h.Icon,val.Replace(" ",""),q.Border,back,area,hits,tags,true);
                     if(tag.IsEmpty)continue;
                     tags.Add(tag);
                     if(inline!=null)inline(h,tag);
                     used.Add(Rectangle.Inflate(tag,2,2));
                     placed++;
-                    if(q.Source=="估")estimates++;
                     continue;
                 }
                 int w=(int)g.MeasureString(val,f).Width+fs;
                 int ht=(int)Math.Ceiling(fs*1.7);
-                var b=h.Bounds;
-                int mid=b.Top+(b.Height-ht)/2,gap=Math.Max(5,fs/2);
-                var opts=new List<Rectangle>{
-                    new Rectangle(b.Right+gap,mid,w,ht),new Rectangle(b.Left-gap-w,mid,w,ht),
-                    new Rectangle(b.Left+(b.Width-w)/2,b.Top-gap-ht,w,ht),
-                    new Rectangle(b.Left+(b.Width-w)/2,b.Bottom+gap,w,ht)};
-                var pick=opts.FirstOrDefault(r=>Free(r,area,used));
+                var pick=Adjacent(h.Bounds,w,ht,Math.Max(5,fs/2),area,used);
                 if(pick.IsEmpty){overflow.Add(h);continue;}
                 placed++;
-                if(q.Source=="估")estimates++;
+                tags.Add(pick);
                 used.Add(Rectangle.Inflate(pick,2,2));
                 Color c=q.Border;
                 g.FillRectangle(back,pick);
@@ -136,16 +153,35 @@ static class PaintLabels {
                 var pick=FindSpace(h.Bounds,w,(int)(fs*1.55),4,area,used);
                 if(pick.IsEmpty)continue;
                 used.Add(Rectangle.Inflate(pick,2,2));placed++;
-                if(q.Source=="估")estimates++;
+                tags.Add(pick);
                 Color c=q.Border;
                 g.FillRectangle(back,pick);
                 using(var pen=new Pen(c,Math.Max(1,fs/14)))g.DrawRectangle(pen,pick);
                 Write(g,text,small,c,pick);
             }
+            // Never move a bare dash away from its item or displace a numeric price.
+            using(var gray=new SolidBrush(Palette.Gray))
+            foreach(var h in unpriced){
+                Rectangle tag;
+                if(h.Slot.IsEmpty){
+                    tag=Adjacent(h.Bounds,fs*3/2,fs,Math.Max(4,fs/3),area,used);
+                }else{
+                    tag=InlineDash(h.Slot,fs,area,hits,tags);
+                    if(tag.IsEmpty&&!h.Icon.IsEmpty)tag=InlineDash(h.Icon,fs,area,hits,tags);
+                }
+                if(tag.IsEmpty)continue;
+                tags.Add(tag);
+                used.Add(Rectangle.Inflate(tag,2,2));
+                g.FillRectangle(back,tag);
+                int stroke=Math.Max(2,tag.Height/10),pad=tag.Width/5;
+                g.FillRectangle(gray,tag.X+pad,tag.Y+(tag.Height-stroke)/2,tag.Width-pad*2,stroke);
+                marked++;
+                if(onDash!=null)onDash(h,tag);
+            }
             // The price tags have priority. Count only those which actually
             // fit, and use the remaining space for the summary.
             if(caption){
-                string msg=String.IsNullOrEmpty(info)?Caption(hits.Any(h=>!h.Slot.IsEmpty),placed,estimates,hits.Any(h=>h.Expedition)):info;
+                string msg=String.IsNullOrEmpty(info)?Caption(hits.Any(h=>!h.Slot.IsEmpty),placed,marked,hits.Any(h=>h.Expedition)):info;
                 int cw=Math.Min(area.Width-4,(int)g.MeasureString(msg,small).Width+fs*2);
                 var bar=new Rectangle((area.Width-cw)/2,fs,cw,(int)(fs*1.9));
                 if(!Free(bar,area,used))bar=FindSpace(bar,cw,bar.Height,4,area,used);

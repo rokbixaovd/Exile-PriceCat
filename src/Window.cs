@@ -154,7 +154,7 @@ sealed class MainWindow:Window {
         L("1,000 E 起",642,576,142,29,Palette.Pink,14,true);
         Line(612);
         status=L(Reader.Available()+"。點選查價鍵可自訂按鍵。每次按下辨識一張遊戲畫面。",26,621,776,38,Palette.White,14);
-        L("價格僅供參考。  估 同階符文中位數    † 超過 24 小時    * 成交量低    折 碎片換算    掛 手填價格",26,659,776,29,Palette.Dim,13);
+        L("價格僅供參考。  — 暫無報價    † 超過 24 小時    * 成交量低    折 碎片換算    掛 手填價格",26,659,776,29,Palette.Dim,13);
         grid.CellDoubleClick+=(s,e)=>{if(e.RowIndex>=0)BeginInvoke(new Action(()=>Guard(Pin)));};
         search.TextChanged+=(s,e)=>Rows(null);
         pin.CheckedChanged+=(s,e)=>Guard(()=>{board.Hide();nextBoard=0;Preferences();
@@ -175,7 +175,7 @@ sealed class MainWindow:Window {
     }
     void CheckDue(){
         // Individual quotes can cross the 24-hour cutoff between downloads.
-        // Refresh both the age badges and any affected rune medians.
+        // Refresh age badges and expired manual listings on every visible surface.
         if(wasOld!=book.Stale||askCount!=book.Listings.FreshCount||agedCount!=AgedQuotes()){
             var selected=Selected();
             askCount=book.Listings.FreshCount;wasOld=book.Stale;
@@ -195,11 +195,8 @@ sealed class MainWindow:Window {
         var data=book.Market;
         league.Text=data.League;
         int fragments=Book.Parts.Count(p=>!data.Values.ContainsKey(p.Key)&&data.Values.ContainsKey(p.Value));
-        int estimates=book.All.Where(t=>t.Category=="符文"&&!data.Values.ContainsKey(t.Id)).Count(t=>{
-            var quote=book.Get(t);return quote!=null&&quote.Source=="估";
-        });
-        market.Text=book.Stale?"行情已過期，等待更新":String.Format("{0} 種行情  ＋  {1} 種折算  ＋  {2} 種估值      1 D ≈ {3} E",
-            data.Values.Count,fragments,estimates,Book.Fmt(data.Values["divine"]));
+        market.Text=book.Stale?"行情已過期，等待更新":String.Format("{0} 種行情  ＋  {1} 種折算      1 D ≈ {2} E",
+            data.Values.Count,fragments,Book.Fmt(data.Values["divine"]));
         providers.Text="PoE Pricer TW  "+data.Pricer.Count+" 種    ·    編年史補價  "+
             (data.DatabaseRate>0?(data.Values.Count-data.Pricer.Count)+" 種":"待重試")+"       E 崇高石    D 神聖石";
         if(!downloading)clock.Text="成功讀取  "+book.Market.Time.LocalDateTime.ToString("MM/dd HH:mm")+"     ·     每小時更新     ·     下次檢查  "+next.LocalDateTime.ToString("MM/dd HH:mm");
@@ -286,18 +283,19 @@ sealed class MainWindow:Window {
         var rows=new List<DataGridViewRow>();int active=0;
         var matches=book.Catalog.Where(i=>(!showLast||recent.Contains(i.Id))&&
             (q==""||Book.Key(i.Name+" "+i.English+" "+i.Category+" "+i.Id+" "+String.Join(" ",i.FullNames)).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0));
-        foreach(var entry in matches.Select(i=>new{item=i,quote=book.Get(i)}).Where(x=>showLast||q!=""||x.quote!=null)
+        foreach(var entry in matches.Select(i=>new{item=i,quote=book.Get(i)}).Where(x=>showLast||q!=""||x.quote!=null||x.item.Code>=0||pins.Contains(x.item.Id))
                 .OrderByDescending(x=>q!=""&&Book.Key(x.item.Name)==q).ThenByDescending(x=>x.quote==null?-1:x.quote.E)){
             var item=entry.item;var quote=entry.quote;
             var row=new DataGridViewRow{Tag=item};
-            string provider=quote==null?"—":quote.Provider;
+            string provider=quote==null?"":quote.Provider;
             row.CreateCells(grid,(pins.Contains(item.Id)?"★  ":"")+item.Name,item.Category,provider,
-                quote==null?"—":Book.Fmt(quote.E),PaintLabels.Value(book,quote));
-            if(quote!=null&&quote.Source=="估")
-                row.Cells[2].ToolTipText=quote.SampleCount+" 種同階符文的台服參考單價中位數，該品項沒有直接報價。";
-            else if(quote!=null&&quote.Published.HasValue)
+                quote==null?"":Book.Fmt(quote.E),PaintLabels.Value(book,quote));
+            if(quote==null){
+                row.Cells[2].ToolTipText=row.Cells[4].ToolTipText=book.Stale?"行情已過期，請先更新。":"此物品暫無報價。";
+            }
+            else if(quote.Published.HasValue)
                 row.Cells[2].ToolTipText="PoE Pricer TW 更新時間  "+quote.Published.Value.LocalDateTime.ToString("yyyy/MM/dd HH:mm");
-            else if(quote!=null&&quote.Volume>0)
+            else if(quote.Volume>0)
                 row.Cells[2].ToolTipText="編年史 24 小時成交量  "+(book.Market.Supplement.Contains(item.Id)?"約 ":"")+quote.Volume.ToString("N0",Book.Inv);
             row.Height=D(30);
             row.Cells[4].Style.ForeColor=row.Cells[4].Style.SelectionForeColor=quote==null?Palette.Gray:quote.Border;
@@ -325,18 +323,25 @@ sealed class MainWindow:Window {
     }
     internal void TestRows(){
         TestHeader();
+        var missing=book.All.First(i=>book.Get(i)==null);
+        var row=grid.Rows.Cast<DataGridViewRow>().Single(r=>r.Tag==missing);
+        if(!Equals(row.Cells[4].Value,"—")||!Equals(row.Cells[2].Value,"")||!Equals(row.Cells[3].Value,""))
+            throw new Exception("compact missing price in default list");
+        search.Text=missing.Name;
+        if(Selected()!=missing||!Equals(grid.Rows[0].Cells[4].Value,"—"))throw new Exception("missing price in search");
         search.Text="握娜拉的圍攻";
         if(grid.Rows.Count!=1||Selected()==null||Selected().Id!="voranas-siege"||
            !Equals(grid.Rows[0].Cells[4].Value,PaintLabels.Value(book,book.Get(Selected()))))throw new Exception("Siege alias / grid");
         if(Hotkey.FromSettings(PreferenceRows(Keys.Control|Keys.F8))!=(Keys.Control|Keys.F8))
             throw new Exception("hotkey preference");
-        if(Controls.OfType<CheckBox>().Count()!=2||Text!="Exile PriceCat 4.9"||Controls.OfType<PictureBox>().Single().Image==null)
+        if(Controls.OfType<CheckBox>().Count()!=2||Text!="Exile PriceCat 4.10"||Controls.OfType<PictureBox>().Single().Image==null)
             throw new Exception("branding or retired controls");
         var siege=Selected();
         search.Clear();
-        Remember(new List<Hit>{new Hit{Item=siege},new Hit{Item=book.ById["divine"]}});
+        Remember(new List<Hit>{new Hit{Item=siege},new Hit{Item=missing},new Hit{Item=missing}});
         showLast=true;Rows(null);
-        if(grid.Rows.Count!=2)throw new Exception("recent mixed");
+        if(grid.Rows.Count!=2||!grid.Rows.Cast<DataGridViewRow>().Any(r=>r.Tag==missing&&Equals(r.Cells[4].Value,"—")))
+            throw new Exception("recent mixed");
         string before=status.Text;
         pending.Begin(1000);
         var old=new Screenshot{Round=pending.Round,Handle=Native.GetForegroundWindow(),Until=Int64.MaxValue};
@@ -391,7 +396,7 @@ sealed class MainWindow:Window {
         }
     }
     void Guide(){
-        Warn("請使用無邊框或視窗模式。可沿用原本的過濾器。使用 LootTW-Conquerors-of-Wraeclast 可透過顏色加快辨識。\n\n目前查價鍵為 "+Hotkey.Name(binding)+"。點選主畫面的按鍵名稱即可更換。遊戲在前景時，每次按下讀取一張畫面，在本機辨識，顯示約 4 秒。在探險「符形組合」或交易所的物品清單中，按同一組查價鍵即可逐列顯示參考單價。長按只觸發一次。再按查價鍵會換成新一批。按其他鍵、點滑鼠或捲動滾輪即可收起價籤，移動游標或放開按鍵不會收起。按「暫停查價」可停止擷取。\n\nE 代表崇高石，D 代表神聖石。堆疊物品顯示每件單價。「估」為同階符文的台服中位數，沒有該品項的直接報價。† 表示網站報價已超過 24 小時，* 表示編年史成交量低於 5。將游標移到「行情來源」可看更新時間或成交量。\n\n物品密集時，價籤會附上品名並移到空位。「上次掉落」的同名物品只列一筆。— 表示缺價，可使用「台服市集 / 掛價」記錄 24 小時的手填價。雙擊清單可釘選。啟用「常駐價目表」後，拖曳頂端標題列即可移動，放開自動記住位置，雙擊標題列可回到左側。框色變更後請在遊戲內重新載入過濾器。");
+        Warn("請使用無邊框或視窗模式。可沿用原本的過濾器。使用 LootTW-Conquerors-of-Wraeclast 可透過顏色加快辨識。\n\n目前查價鍵為 "+Hotkey.Name(binding)+"。點選主畫面的按鍵名稱即可更換。遊戲在前景時，每次按下讀取一張畫面，在本機辨識，顯示約 4 秒。在探險「符形組合」或交易所的物品清單中，按同一組查價鍵即可逐列顯示參考單價。長按只觸發一次。再按查價鍵會換成新一批。按其他鍵、點滑鼠或捲動滾輪即可收起價籤，移動游標或放開按鍵不會收起。按「暫停查價」可停止擷取。\n\nE 代表崇高石，D 代表神聖石。堆疊物品顯示每件單價。灰色「—」表示已辨識品名，暫無報價。† 表示網站報價已超過 24 小時，* 表示編年史成交量低於 5。將游標移到「行情來源」可看更新時間或成交量。\n\n物品密集時，數字價格會優先顯示。放不下的缺價標記可在「上次掉落」查看。「上次掉落」的同名物品只列一筆。可使用「台服市集 / 掛價」記錄 24 小時的手填價。雙擊清單可釘選。啟用「常駐價目表」後，拖曳頂端標題列即可移動，放開自動記住位置，雙擊標題列可回到左側。框色變更後請在遊戲內重新載入過濾器。");
     }
     void Notice(){
         using(var dialog=new SourceWindow())dialog.ShowDialog(this);
@@ -436,10 +441,9 @@ sealed class MainWindow:Window {
         Rectangle after;
         if(!Native.Game(hwnd,out after)||rect!=after)return -1;
         hits=Ordered(hits);
-        int priced=hits.Count(h=>book.Get(h.Item)!=null);
         if(book.Stale)msg="行情已過期，請先更新。";
-        else if(priced>0)msg=null;
-        else if(msg=="")return 0;
+        else if(hits.Count>0)msg=null;
+        else if(String.IsNullOrEmpty(msg))return 0;
         return glass.Display(rect,book,hits,msg,obstacles);
     }
     // The fast pass runs once per accepted press. Expensive OCR can process the
@@ -478,7 +482,11 @@ sealed class MainWindow:Window {
         bool inPanel=hits.Any(h=>!h.Slot.IsEmpty);
         string panel=hits.Any(h=>h.Expedition)?"探險":"交易所";
         string count=inPanel?panel+"辨識 "+hits.Count+" 項":"上次辨識 "+hits.Count+" 堆，共 "+recent.Count+" 種";
-        Status(count+"，已顯示 "+placed+" 筆價格。"+(priced>placed?"有 "+(priced-placed)+" 筆空間不足，請看「上次掉落」。":"")+note);
+        int missing=hits.Count-priced;
+        int skipped=hits.Count-placed-glass.Dashes;
+        string result=missing>0&&priced==0?"，暫無報價":"，已顯示 "+placed+" 筆價格"+(missing>0?"，"+missing+" 筆暫無報價":"");
+        Status(count+result+"。"+
+            (skipped>0?"有 "+skipped+" 筆空間不足，請看「上次掉落」。":"")+note);
     }
     async void ReadNext(){
         readingText=true;

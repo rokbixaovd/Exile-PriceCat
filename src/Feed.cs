@@ -114,34 +114,43 @@ static class Feed {
         return Pricer.FillMissing(primary,database);
     }
     public static MarketData FromFiles(Book book,string folder){
-        return Combine(book,page=>{
+        Func<string,string> load=page=>{
             if(page=="league")return File.ReadAllText(Path.Combine(folder,"league.json"));
             if(page.StartsWith("currency?"))return File.ReadAllText(Path.Combine(folder,"currency.json"));
             return File.ReadAllText(Path.Combine(folder,page+".html"));
-        });
+        };
+        var data=Combine(book,load);
+        if(File.Exists(Path.Combine(folder,"UniqueWeapons.html")))UniquePrices.FillMissing(book,data,load);
+        return data;
     }
     public static MarketData Download(Book book,Action<int> progress){
         using(var handler=new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate})
         using(var client=new HttpClient(handler)){
             client.Timeout=TimeSpan.FromSeconds(20);
             client.MaxResponseContentBufferSize=6000000;
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("ExilePriceCat/4.10 (POE2 TW reference prices; hourly)");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("ExilePriceCat/4.11 (POE2 TW reference prices; hourly)");
             int index=0;
-            return Combine(book,page=>{
+            Func<string,string> load=page=>{
                 string url;
                 if(page=="league")url=Pricer.Root+"league/latest";
                 else if(page.StartsWith("currency?"))url=Pricer.Root+"currency/latest"+page.Substring("currency".Length);
+                else if(page.StartsWith("Unique",StringComparison.Ordinal))url=UniquePrices.Url+page;
                 else url=Url+(page=="Currency"?"":"_"+page);
                 if(index>=3)Thread.Sleep(400);
                 using(var response=client.GetAsync(url).GetAwaiter().GetResult()){
-                    if(response.StatusCode!=HttpStatusCode.OK)
-                        throw new IOException((index<2?"PoE Pricer TW":"編年史")+" HTTP "+(int)response.StatusCode);
+                    if(response.StatusCode!=HttpStatusCode.OK){
+                        string source=page.StartsWith("Unique",StringComparison.Ordinal)?"52BD":index<2?"PoE Pricer TW":"編年史";
+                        throw new IOException(source+" HTTP "+(int)response.StatusCode);
+                    }
                     var content=response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                     index++;
                     if(progress!=null)progress(index);
                     return content;
                 }
-            });
+            };
+            var data=Combine(book,load);
+            UniquePrices.FillMissing(book,data,load);
+            return data;
         }
     }
 }

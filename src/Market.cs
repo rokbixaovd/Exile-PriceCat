@@ -25,10 +25,11 @@ sealed class Quote {
     public double E;
     public long Volume;
     public string Source;
+    public bool From52BD;
     public double Divine;
     public DateTimeOffset? Published;
     public bool Older {get{return Published.HasValue && Published.Value<DateTimeOffset.UtcNow.AddHours(-24);}}
-    public string Mark {get{return Source??(Published.HasValue?(Older?"†":""):(Volume<5?"*":""));}}
+    public string Mark {get{return Source??(Older?"†":Volume>0&&Volume<5?"*":"");}}
     public string Format(double amount,string unit){
         string mark=Mark;
         return (mark.Length==0?"":mark+" ")+Book.Fmt(amount)+" "+unit;
@@ -38,6 +39,7 @@ sealed class Quote {
         get{
             if(Source=="掛")return "手填掛價";
             if(Source=="折")return "碎片折算";
+            if(From52BD)return "52BD";
             return Published.HasValue?"PoE Pricer TW":"編年史";
         }
     }
@@ -55,7 +57,8 @@ sealed class PricerEntry {
     public double Divine;
 }
 class MarketData {
-    const string Header="TW-POE2-PRICER-v4";
+    const string Header="TW-POE2-PRICER-v5";
+    const string LegacyHeader="TW-POE2-PRICER-v4";
     public DateTimeOffset Time;
     public string League="";
     public string Warning="";
@@ -64,7 +67,9 @@ class MarketData {
     public readonly Dictionary<string, long> Volume=new Dictionary<string,long>();
     public readonly HashSet<string> Supplement=new HashSet<string>();
     public readonly Dictionary<string,PricerEntry> Pricer=new Dictionary<string,PricerEntry>();
-    public bool Partial {get{return Pricer.Count==0||DatabaseRate<=0;}}
+    public readonly Dictionary<string,PricerEntry> Unique=new Dictionary<string,PricerEntry>();
+    public int DatabaseCount {get{return Values.Count-Pricer.Count-Unique.Count;}}
+    public bool Partial {get{return Pricer.Count==0||DatabaseRate<=0||Warning!="";}}
     public static bool ValidPrice(double value){return value>0&&value<1e12;}
     public void Validate(){
         if(Values.Count<30||!Values.ContainsKey("exalted")||Values["exalted"]!=1||
@@ -74,7 +79,8 @@ class MarketData {
         if((Pricer.Count>0&&String.IsNullOrWhiteSpace(League))||League.Length>128||
            League.Any(Char.IsControl)||Volume.Count!=Values.Count||
            (DatabaseRate!=0&&!ValidPrice(DatabaseRate))||
-           (Values.Count>Pricer.Count&&DatabaseRate==0))
+           (Values.Count>Pricer.Count&&DatabaseRate==0)||
+           Unique.Keys.Any(id=>!Values.ContainsKey(id)||Pricer.ContainsKey(id)||Supplement.Contains(id)))
             throw new InvalidDataException("台服行情來源欄位錯誤。");
         foreach(var entry in Values){
             long volume;
@@ -84,6 +90,9 @@ class MarketData {
             if(Pricer.TryGetValue(entry.Key,out source)){
                 if(!ValidPrice(source.Divine)||source.Updated>Time.AddMinutes(15)||source.Updated.Year<2020||volume!=0)
                     throw new InvalidDataException("PoE Pricer TW 計價欄位無效。");
+            }else if(Unique.TryGetValue(entry.Key,out source)){
+                if(!ValidPrice(source.Divine)||volume<=0||source.Updated>Time.AddMinutes(10)||source.Updated<=Time.AddHours(-24))
+                    throw new InvalidDataException("52BD 計價欄位無效。");
             }else if(volume<=0)throw new InvalidDataException("編年史成交量無效。");
         }
     }
@@ -95,16 +104,17 @@ class MarketData {
         foreach(var pair in Values.OrderBy(k=>k.Key,StringComparer.Ordinal)){
             string id=pair.Key;
             PricerEntry quote;
-            string extra=Pricer.TryGetValue(id,out quote)
-                ?"pricer\t"+quote.Divine.ToString("R",Book.Inv)+"\t"+quote.Updated.ToString("o",Book.Inv)
-                :(Supplement.Contains(id)?"pair":"category");
+            string extra=Supplement.Contains(id)?"pair":"category";
+            if(Pricer.TryGetValue(id,out quote))extra="pricer";
+            else if(Unique.TryGetValue(id,out quote))extra="52bd";
+            if(quote!=null)extra+="\t"+quote.Divine.ToString("R",Book.Inv)+"\t"+quote.Updated.ToString("o",Book.Inv);
             s.AppendLine(id+"\t"+pair.Value.ToString("R",Book.Inv)+"\t"+Volume[id].ToString(Book.Inv)+"\t"+extra);
         }
         return s.ToString();
     }
     public static MarketData Load(TextReader reader,Book book){
         var header=(reader.ReadLine()??"").Split('\t');
-        if(header.Length!=6||header[0]!=Header)throw new InvalidDataException("行情快取版本不符。");
+        if(header.Length!=6||(header[0]!=Header&&header[0]!=LegacyHeader))throw new InvalidDataException("行情快取版本不符。");
         var m=new MarketData{
             Time=DateTimeOffset.ParseExact(header[1],"o",Book.Inv),
             League=header[3],DatabaseRate=double.Parse(header[4],Book.Inv)
@@ -117,8 +127,10 @@ class MarketData {
             string id=row[0];
             m.Values.Add(id,double.Parse(row[1],Book.Inv));
             m.Volume.Add(id,long.Parse(row[2],Book.Inv));
-            if(row.Length==6&&row[3]=="pricer"){
-                m.Pricer.Add(id,new PricerEntry{
+            if(row.Length==6&&(row[3]=="pricer"||row[3]=="52bd"&&header[0]==Header)){
+                if(row[3]=="52bd"&&book.ById[id].FullNames.Length==0)throw new InvalidDataException("52BD 品名不符。");
+                var entries=row[3]=="pricer"?m.Pricer:m.Unique;
+                entries.Add(id,new PricerEntry{
                     Divine=double.Parse(row[4],Book.Inv),Updated=DateTimeOffset.ParseExact(row[5],"o",Book.Inv)
                 });
             }else if(row.Length==4&&row[3]=="pair")m.Supplement.Add(id);
@@ -133,7 +145,7 @@ class MarketData {
 class Book {
     public static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
     public static readonly string Dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"LootTW-TW-Data");
-    public static readonly string Cache=Path.Combine(Dir,"prices-tw-v4.tsv");
+    public static readonly string Cache=Path.Combine(Dir,"prices-tw-v5.tsv");
     public readonly List<Item> All=new List<Item>();
     public readonly List<Item> Catalog=new List<Item>();
     public readonly GroundShapes Shapes=new GroundShapes();
@@ -181,8 +193,9 @@ class Book {
         if(bare)return;
         if(!skipCache)Listings.Load(this);
         using(var rd=Resource("tw.tsv"))Market=MarketData.Load(rd,this);
-        if(!skipCache&&File.Exists(Cache))try{
-            using(var rd=File.OpenText(Cache)){
+        if(!skipCache)foreach(string file in new[]{Cache,Path.Combine(Dir,"prices-tw-v4.tsv")})try{
+            if(!File.Exists(file))continue;
+            using(var rd=File.OpenText(file)){
                 var copy=MarketData.Load(rd,this);if(copy.Time>Market.Time)Market=copy;
             }
         }catch(Exception){/* Never use an invalid or partial cache. */}
@@ -197,6 +210,11 @@ class Book {
             var q=new Quote{Item=it,E=v,Volume=Market.Volume[it.Id]};
             PricerEntry primary;
             if(Market.Pricer.TryGetValue(it.Id,out primary)){
+                q.Divine=primary.Divine;
+                q.Published=primary.Updated;
+            }else if(Market.Unique.TryGetValue(it.Id,out primary)){
+                if(primary.Updated<=DateTimeOffset.UtcNow.AddHours(-24))return null;
+                q.From52BD=true;
                 q.Divine=primary.Divine;
                 q.Published=primary.Updated;
             }else q.Divine=v/Market.DatabaseRate;

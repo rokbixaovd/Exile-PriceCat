@@ -95,7 +95,7 @@ sealed class MainWindow:Window {
     public MainWindow(bool testing=false,string[] testPreferences=null,float testScale=0):base(AppTitle,828,701,testing?testScale:0){
         string[] pref=testPreferences??((!testing&&File.Exists(settings))?File.ReadAllLines(settings):new string[0]);
         book=new Book(testing);wasOld=book.Stale;askCount=book.Listings.FreshCount;
-        next=book.Market.Partial?DateTimeOffset.UtcNow:Next(book.Market.Time,DateTimeOffset.UtcNow);
+        next=book.Market.Partial||book.Market.Unique.Count==0?DateTimeOffset.UtcNow:Next(book.Market.Time,DateTimeOffset.UtcNow);
         binding=Hotkey.FromSettings(pref);
         board.Restore(pref);
         board.PositionChanged+=()=>{
@@ -171,7 +171,7 @@ sealed class MainWindow:Window {
     }
     int AgedQuotes(){
         var cutoff=DateTimeOffset.UtcNow.AddHours(-24);
-        return book.Market.Pricer.Values.Count(p=>p.Updated<cutoff);
+        return book.Market.Pricer.Values.Count(p=>p.Updated<cutoff)+book.Market.Unique.Values.Count(p=>p.Updated<=cutoff);
     }
     void CheckDue(){
         // Individual quotes can cross the 24-hour cutoff between downloads.
@@ -195,10 +195,12 @@ sealed class MainWindow:Window {
         var data=book.Market;
         league.Text=data.League;
         int fragments=Book.Parts.Count(p=>!data.Values.ContainsKey(p.Key)&&data.Values.ContainsKey(p.Value));
+        int freshUnique=data.Unique.Values.Count(p=>p.Updated>DateTimeOffset.UtcNow.AddHours(-24));
+        int count=data.Pricer.Count+data.DatabaseCount+freshUnique;
         market.Text=book.Stale?"行情已過期，等待更新":String.Format("{0} 種行情  ＋  {1} 種折算      1 D ≈ {2} E",
-            data.Values.Count,fragments,Book.Fmt(data.Values["divine"]));
+            count,fragments,Book.Fmt(data.Values["divine"]));
         providers.Text="PoE Pricer TW  "+data.Pricer.Count+" 種    ·    編年史補價  "+
-            (data.DatabaseRate>0?(data.Values.Count-data.Pricer.Count)+" 種":"待重試")+"       E 崇高石    D 神聖石";
+            (data.DatabaseRate>0?data.DatabaseCount+" 種":"待重試")+"    ·    52BD 傳奇  "+freshUnique+" 種     E 崇高石    D 神聖石";
         if(!downloading)clock.Text="成功讀取  "+book.Market.Time.LocalDateTime.ToString("MM/dd HH:mm")+"     ·     每小時更新     ·     下次檢查  "+next.LocalDateTime.ToString("MM/dd HH:mm");
     }
     void Preferences(){
@@ -293,6 +295,9 @@ sealed class MainWindow:Window {
             if(quote==null){
                 row.Cells[2].ToolTipText=row.Cells[4].ToolTipText=book.Stale?"行情已過期，請先更新。":"此物品暫無報價。";
             }
+            else if(quote.From52BD)
+                row.Cells[2].ToolTipText="52BD 台服  "+quote.Published.Value.LocalDateTime.ToString("yyyy/MM/dd HH:mm")+
+                    "  ·  每小時成交量 "+quote.Volume.ToString("N0",Book.Inv);
             else if(quote.Published.HasValue)
                 row.Cells[2].ToolTipText="PoE Pricer TW 更新時間  "+quote.Published.Value.LocalDateTime.ToString("yyyy/MM/dd HH:mm");
             else if(quote.Volume>0)
@@ -318,7 +323,8 @@ sealed class MainWindow:Window {
         var realm=Controls.OfType<Label>().Single(c=>c.Text=="POE 2 / 台服");
         if(Controls.Cast<Control>().Any(c=>c!=league&&c.Bounds.IntersectsWith(league.Bounds))
             ||league.PreferredWidth>league.Width||realm.PreferredWidth>realm.Width
-            ||league.PreferredHeight>league.Height||realm.PreferredHeight>realm.Height)
+            ||league.PreferredHeight>league.Height||realm.PreferredHeight>realm.Height
+           ||providers.PreferredWidth>providers.Width||providers.PreferredHeight>providers.Height)
             throw new Exception("overlapping or clipped league label at "+ScaleUI);
     }
     internal void TestRows(){
@@ -334,7 +340,7 @@ sealed class MainWindow:Window {
            !Equals(grid.Rows[0].Cells[4].Value,PaintLabels.Value(book,book.Get(Selected()))))throw new Exception("Siege alias / grid");
         if(Hotkey.FromSettings(PreferenceRows(Keys.Control|Keys.F8))!=(Keys.Control|Keys.F8))
             throw new Exception("hotkey preference");
-        if(Controls.OfType<CheckBox>().Count()!=2||Text!="Exile PriceCat 4.10"||Controls.OfType<PictureBox>().Single().Image==null)
+        if(Controls.OfType<CheckBox>().Count()!=2||Text!="Exile PriceCat 4.11"||Controls.OfType<PictureBox>().Single().Image==null)
             throw new Exception("branding or retired controls");
         var siege=Selected();
         search.Clear();
@@ -371,7 +377,7 @@ sealed class MainWindow:Window {
         manualAfter=DateTimeOffset.UtcNow.AddMinutes(2);
         downloading=true;sync.Enabled=false;
         Status("正在下載台服價格，完成驗證後才會替換上次行情。");
-        var report=new Progress<int>(n=>{if(!IsDisposed&&downloading)clock.Text=(n<=2?"PoE Pricer TW":"流亡 2 編年史補價")+"     "+n+" / 20";});
+        var report=new Progress<int>(n=>{if(!IsDisposed&&downloading)clock.Text=(n<=2?"PoE Pricer TW":n<=20?"流亡 2 編年史補價":"52BD 傳奇補價")+"     "+n+" / "+(20+UniquePrices.PageCount);});
         try{
             var data=await Task.Run(()=>Feed.Download(book,n=>((IProgress<int>)report).Report(n)));
             if(IsDisposed)return;
@@ -396,7 +402,7 @@ sealed class MainWindow:Window {
         }
     }
     void Guide(){
-        Warn("請使用無邊框或視窗模式。可沿用原本的過濾器。使用 LootTW-Conquerors-of-Wraeclast 可透過顏色加快辨識。\n\n目前查價鍵為 "+Hotkey.Name(binding)+"。點選主畫面的按鍵名稱即可更換。遊戲在前景時，每次按下讀取一張畫面，在本機辨識，顯示約 4 秒。在探險「符形組合」或交易所的物品清單中，按同一組查價鍵即可逐列顯示參考單價。長按只觸發一次。再按查價鍵會換成新一批。按其他鍵、點滑鼠或捲動滾輪即可收起價籤，移動游標或放開按鍵不會收起。按「暫停查價」可停止擷取。\n\nE 代表崇高石，D 代表神聖石。堆疊物品顯示每件單價。灰色「—」表示已辨識品名，暫無報價。† 表示網站報價已超過 24 小時，* 表示編年史成交量低於 5。將游標移到「行情來源」可看更新時間或成交量。\n\n物品密集時，數字價格會優先顯示。放不下的缺價標記可在「上次掉落」查看。「上次掉落」的同名物品只列一筆。可使用「台服市集 / 掛價」記錄 24 小時的手填價。雙擊清單可釘選。啟用「常駐價目表」後，拖曳頂端標題列即可移動，放開自動記住位置，雙擊標題列可回到左側。框色變更後請在遊戲內重新載入過濾器。");
+        Warn("請使用無邊框或視窗模式。可沿用原本的過濾器。使用 LootTW-Conquerors-of-Wraeclast 可透過顏色加快辨識。\n\n目前查價鍵為 "+Hotkey.Name(binding)+"。點選主畫面的按鍵名稱即可更換。遊戲在前景時，每次按下讀取一張畫面，在本機辨識，顯示約 4 秒。在探險「符形組合」或交易所的物品清單中，按同一組查價鍵即可逐列顯示參考單價。長按只觸發一次。再按查價鍵會換成新一批。按其他鍵、點滑鼠或捲動滾輪即可收起價籤，移動游標或放開按鍵不會收起。按「暫停查價」可停止擷取。\n\n傳奇裝備依序查 PoE Pricer TW、編年史及 52BD 台服。52BD 只採用 24 小時內的報價。\n\nE 代表崇高石，D 代表神聖石。堆疊物品顯示每件單價。灰色「—」表示已辨識品名，暫無報價。† 表示網站報價已超過 24 小時，* 表示來源成交量低於 5。將游標移到「行情來源」可看更新時間或成交量。\n\n物品密集時，數字價格會優先顯示。放不下的缺價標記可在「上次掉落」查看。「上次掉落」的同名物品只列一筆。可使用「台服市集 / 掛價」記錄 24 小時的手填價。雙擊清單可釘選。啟用「常駐價目表」後，拖曳頂端標題列即可移動，放開自動記住位置，雙擊標題列可回到左側。框色變更後請在遊戲內重新載入過濾器。");
     }
     void Notice(){
         using(var dialog=new SourceWindow())dialog.ShowDialog(this);

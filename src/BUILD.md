@@ -1,4 +1,4 @@
-# Exile PriceCat 4.10
+# Exile PriceCat 4.11
 
 使用 Windows x64、.NET Framework 4.8、WinForms 及 Windows 繁中 OCR。以 PowerShell 在此資料夾執行。
 
@@ -23,6 +23,7 @@ Get-Content .\online-result.txt -Encoding UTF8
 - Frames.cs 偵測漸層、淺色、縮放及部分遮擋的物品框。Reader.cs 優先使用過濾器色碼，接著分批辨識文字，核對首末字的位置及品名前綴。GroundShapes.cs 使用系統字型比對整行筆畫。Draw.cs 會保留待辨識物品的空間，必要時將品名與價格一起移到空位。
 - --online-test 在程式旁的 LootTW-TW-Data 內寫入新版行情並重讀核對。--snapshot 後指定輸出檔案可更新內建 tw.tsv，再重新編譯。若再傳入離線目錄，則讀取 league.json、currency.json 和編年史的 18 個 HTML 檔。
 - Pricer.cs 解析台服 POE 2 當期聯盟與通貨頁的全分類資料。Feed.cs 解析編年史 TW Realm 24 小時報價。Pricer.FillMissing 僅將主站缺少的物品加入，並保留不同來源的匯率。Market.cs 保存來源和原始報價時間，舊版設定保存在原資料夾。
+- UniquePrices.cs 讀取 52BD 台服當季的七類傳奇行情，核對品名、分類、更新時間、成交量及該站匯率。只有 PoE Pricer TW 與編年史都缺價時才補入。各分類以公開頁面提供的資料為限。離線測試可在 --snapshot 目錄放入七個同名分類 HTML，例如 UniqueWeapons.html。Market.cs 讀取既有 v4 行情，將新行情存至 prices-tw-v5.tsv。
 - market.tsv 及 catalog.tsv 的順序決定物品色碼。新增有英文基底的項目請放在既有色碼之後。Filter.cs 會辨識舊版副本和內容摘要，保留原始過濾器的尾段。InputEdges.cs 處理查價鍵及設定。每次按鍵最多讀一張畫面，Reader.cs 後續在同一畫面補讀文字。
 - Market.cs 只回傳該品項的報價、碎片折算或有效的手填掛價。缺價時回傳 null，由 Draw.cs 在排完數字價格後繪製灰色「—」。標記只放在物品旁或自己的欄位內，單獨計數。`--measure` 和 `--audit` 會分別記錄價格及缺價標記數量。
 - pricecat.png 為使用者提供的原圖。程式內嵌原圖與 app.ico。可透過 icon.ps1 重建多尺寸圖示。資料來源與使用說明請見上層的使用說明.txt。

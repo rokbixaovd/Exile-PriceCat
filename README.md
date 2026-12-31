@@ -14,7 +14,9 @@
 
 ## 行情與辨識
 
-每小時更新台服行情，優先使用 [PoE Pricer TW](https://www.poepricer.com/?view=currency&game=poe2)，缺項由[流亡 2 編年史](https://poe2db.tw/tw/Economy)補價。E 代表崇高石，D 代表神聖石。灰色「—」表示已辨識品名但暫無報價。† 表示來源報價已超過 24 小時。交易前請自行核對品項、數量與市集掛單。
+每小時更新台服行情，優先使用 [PoE Pricer TW](https://www.poepricer.com/?view=currency&game=poe2)，缺項由[流亡 2 編年史](https://poe2db.tw/tw/Economy)補價。兩站都缺價的傳奇裝備，才採用 [52BD 台服](https://52bd.com/poe2/economy?realm=tw&type=ALL)當季近 24 小時內的報價。將游標移到「行情來源」可查看 52BD 的更新時間和每小時成交量。
+
+E 代表崇高石，D 代表神聖石。灰色「—」表示已辨識品名但暫無報價。† 表示來源報價已超過 24 小時。交易前請自行核對品項、數量與市集掛單。
 
 空間不足時優先顯示數字價格。查價後可在「上次掉落」確認每個已辨識品名的報價狀態。
 

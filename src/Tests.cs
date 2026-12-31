@@ -90,7 +90,7 @@ static class Program {
                 b.Apply(m);
                 var saved=new Book();
                 if(saved.Market.Save()!=m.Save())throw new Exception("cache reload");
-                log.AppendLine("Pricer "+m.Pricer.Count+" database "+(m.Values.Count-m.Pricer.Count)+" "+m.Warning);
+                log.AppendLine("Pricer "+m.Pricer.Count+" database "+m.DatabaseCount+" 52BD "+m.Unique.Count+" "+m.Warning);
                 log.AppendLine("Siege "+PaintLabels.Value(saved,saved.Get(saved.ById["voranas-siege"])));
                 log.AppendLine("\nverified "+saved.Market.Values.Count+" TW quotes saved and reloaded "+saved.Market.Time.ToString("o"));
             }catch(Exception ex){log.AppendLine(ex.ToString());Environment.ExitCode=1;}
@@ -175,6 +175,60 @@ static class QA {
             Check(!header.IsEmpty&&!header.IntersectsWith(blocked),"caption covers item");
         }
         log.AppendLine("Unplaceable price omitted from count, caption avoids loot OK");
+    }
+    static void TestUniquePrices(Book book,StringBuilder log){
+        var original=book.Market;
+        try{
+            var data=MarketData.Load(new StringReader(original.Save()),book);
+            book.Market=data;
+            var now=data.Time;
+            string stamp=now.ToString("o",Book.Inv);
+            Func<string,string,string,string,string,string> row=(name,unit,price,exalted,time)=>
+                "{\"nameTw\":\""+name+"\",\"economyType\":\"UniqueAccessories\",\"unit\":\""+unit+
+                "\",\"primary\":\""+price+"\",\"exaltedValue\":\""+exalted+"\",\"volume\":\"3\",\"updatedAt\":\""+time+"\"}";
+            var rows=new[]{
+                row("獵首","divine","2","1600",stamp),
+                row("魔血","exalted","400","400",stamp),
+                row("卡蘭德之觸","divine","1","800",now.AddHours(-25).ToString("o",Book.Inv)),
+                row("澤佛伊披肩","divine","1","800",stamp),
+                row("薩弗林的決心","divine","1","800",stamp),
+                row("薩弗林的決心","divine","2","1600",stamp),
+                row("崇高石","exalted","8","8",stamp),
+                row("掘地者","divine","4","400",stamp)
+            };
+            string html="\"economy\":{\"available\":true,\"realmIsolated\":true,\"realm\":\"tw\",\"window\":\"1h\","+
+                "\"leagueGroup\":\"current\",\"leagueNameTw\":\""+data.League+"\",\"type\":\"UniqueAccessories\","+
+                "\"updatedAt\":\""+stamp+"\",\"rates\":{\"exalted\":\"800\"},\"lines\":["+String.Join(",",rows)+"]}";
+            Func<string,string> page=type=>html.Replace("\"type\":\"UniqueAccessories\"","\"type\":\""+type+"\"");
+            UniquePrices.FillMissing(book,data,type=>page(type).Replace("\"tw\"","\"us\""));
+            Check(data.Unique.Count==0&&data.Partial,"foreign realm");
+            UniquePrices.FillMissing(book,data,type=>page(type).Replace(data.League,"other"));
+            Check(data.Unique.Count==0,"wrong league");
+            data.Warning="";
+            var head=book.ByZh["獵首"];
+            var belt=book.ByZh["魔血"];
+            data.Values.Add(head.Id,99);
+            data.Volume.Add(head.Id,0);
+            data.Pricer.Add(head.Id,new PricerEntry{Divine=0.1,Updated=now});
+            data.Values.Add(belt.Id,222);
+            data.Volume.Add(belt.Id,25);
+            UniquePrices.FillMissing(book,data,page);
+            Check(data.Unique.Count==0&&book.Get(head).E==99&&book.Get(belt).E==222,"primary and database prices win");
+            data.Pricer.Remove(head.Id);
+            foreach(var item in new[]{head,belt}){
+                data.Values.Remove(item.Id);
+                data.Volume.Remove(item.Id);
+            }
+            UniquePrices.FillMissing(book,data,page);
+            Check(data.Unique.Count==2&&book.Get(head).Provider=="52BD"&&book.Get(head).E==1600&&
+                PaintLabels.Value(book,book.Get(head))=="* 2 D"&&book.Get(belt).Divine==.5&&book.Get(belt).E==400,"52BD denominations");
+            var saved=MarketData.Load(new StringReader(data.Save()),book);
+            book.Market=saved;
+            Check(saved.Save()==data.Save()&&book.Get(head).Provider=="52BD"&&book.Get(head).Volume==3,"52BD cache");
+            saved.Unique[head.Id].Updated=now.AddHours(-25);
+            Check(book.Get(head)==null,"expired unique quote");
+            log.AppendLine("52BD TW league, source priority, stale and duplicate rejection, conversion, cache OK");
+        }finally{book.Market=original;}
     }
     static void TestRate(Book book,StringBuilder log){
         var now=DateTimeOffset.UtcNow;
@@ -510,6 +564,7 @@ static class QA {
             }
             TestMissingPrices(book,log);
             TestRate(book,log);
+            TestUniquePrices(book,log);
             TestPriceCount(book,log);
             TestWrapped(book,log);
             TestExpedition(book,log);

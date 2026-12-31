@@ -4,8 +4,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("Exile PriceCat")]
 [assembly: AssemblyProduct("Exile PriceCat")]
 [assembly: AssemblyDescription("POE 2 台服物品參考價格")]
-[assembly: AssemblyVersion("4.10.0.0")]
-[assembly: AssemblyFileVersion("4.10.0.0")]
+[assembly: AssemblyVersion("4.11.0.0")]
+[assembly: AssemblyFileVersion("4.11.0.0")]
 
 namespace LootTW {
 sealed class SourceWindow:Window {
@@ -18,9 +18,10 @@ sealed class SourceWindow:Window {
         L("帳號停權風險",24,92,612,34,Palette.Gold,18,true);
         L("使用本程式可能導致遊戲帳號遭限制、暫時停權或永久封鎖。\n請先查閱遊戲官方規範，自行決定是否使用並承擔相關風險。\n在適用法律允許的範圍內，作者不對因使用本程式而遭停權、封鎖\n或因此產生的任何損失負責。",24,130,612,100,Palette.White,15);
         L("行情來源",24,242,612,34,Palette.Green,18,true);
-        L("每小時讀取 PoE Pricer TW 的 POE 2 台服聯盟行情。只有缺少有效報價的品項，\n才採用流亡 2 編年史（PoE2DB）TW Realm 的 24 小時資料。",24,280,612,52,Palette.White,14);
+        L("每小時查詢 PoE Pricer TW 台服行情，缺價時查流亡 2 編年史的 24 小時資料。\n兩站都缺價的傳奇裝備，採用 52BD 台服近 24 小時內更新的報價。",24,280,612,52,Palette.White,14);
         B("PoE Pricer TW  ↗",24,342,184,37,()=>Open("https://www.poepricer.com/?view=currency&game=poe2"));
         B("流亡 2 編年史  ↗",222,342,184,37,()=>Open("https://poe2db.tw/tw/Economy"));
+        B("52BD 台服  ↗",420,342,184,37,()=>Open("https://52bd.com/poe2/economy?realm=tw&type=ALL"));
         L("交易與權利歸屬",24,393,612,34,Palette.Green,18,true);
         L("「—」表示暫無報價。行情、換算與辨識結果僅供參考，可能延遲或有誤。\n交易前請核對品項與市集掛單。法律允許的範圍內，作者不負交易損失責任。\n本程式與 Grinding Gear Games、熱酷科技、Garena 及上述網站無隸屬或背書關係。\n遊戲、商標、圖像及資料權利歸各權利人。編年史資料經整理及換算，依原站標示\n採 CC BY-NC-SA 3.0。其他來源依各自條款使用。",24,433,612,120,Palette.White,14);
         B("編年史授權  ↗",24,577,148,40,()=>Open("https://creativecommons.org/licenses/by-nc-sa/3.0/"));
